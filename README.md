@@ -1,5 +1,8 @@
 # 🛡️ Shield Rate-Limit API
 
+[![CI](https://github.com/aeam88/rate-limit-api/actions/workflows/ci.yml/badge.svg)](https://github.com/aeam88/rate-limit-api/actions/workflows/ci.yml)
+![Coverage](https://raw.githubusercontent.com/aeam88/rate-limit-api/main/badges/coverage.svg)
+
 **Shield** es una infraestructura de Rate Limiting de alto rendimiento diseñada para proteger microservicios y APIs externas. Permite gestionar cuotas de tráfico dinámicas, monitorizar el consumo en tiempo real y asegurar la escalabilidad de tus servicios mediante una arquitectura desacoplada basada en Redis y PostgreSQL.
 
 ---
@@ -309,6 +312,64 @@ La API expone un endpoint de salud para sistemas de orquestación (Kubernetes/AW
 ## 🎥 Video
 
 https://github.com/user-attachments/assets/ba54b895-0253-4eeb-900d-2d93a8875764
+
+---
+
+## 🧪 Tests y 📊 Métricas
+
+### Suites de test
+
+| Comando | Qué ejecuta | Requisitos |
+|---|---|---|
+| `npm run test` | Unitarios (Jest): `RateLimitService` (script Lua atómico), `RateLimitGuard` (200 / 429 / 401 + cabeceras) y `ApiKeysService` (hash SHA-256, caché, revocación) | ninguno |
+| `npm run test:cov` | Unitarios + cobertura (alimenta el badge de la cabecera) | ninguno |
+| `npm run test:e2e` | E2E: arranca la aplicación completa y peticiona `GET /` con supertest | `DATABASE_URL` y `REDIS_URL` válidos (`.env`) |
+| `npm run lint` | ESLint con `--fix` sobre `src/` y `test/` | ninguno |
+
+**23 tests en 4 suites.** La cobertura se centra en el hot path del rate limiter (guard y servicio: ~100 % de statements); el resto de módulos (auth, users, analytics) aún no tiene tests y el badge lo refleja sin maquillar — ahí está el trabajo pendiente.
+
+### CI
+
+En cada push y PR a `main`, [GitHub Actions](.github/workflows/ci.yml) ejecuta lint → migraciones sobre un **PostgreSQL 16 y Redis 7 efímeros** → unitarios con cobertura → e2e. Después regenera y commitea `badges/coverage.svg`, así que el badge de la cabecera siempre refleja el último `main`:
+
+[![CI](https://github.com/aeam88/rate-limit-api/actions/workflows/ci.yml/badge.svg)](https://github.com/aeam88/rate-limit-api/actions/workflows/ci.yml)
+![Coverage](https://raw.githubusercontent.com/aeam88/rate-limit-api/main/badges/coverage.svg)
+
+### 📊 Benchmark real (k6)
+
+Nada de "latencia ultra baja" sin datos. Este es el hot path completo (`GET /test` → guard → Redis → INSERT en `usage_logs` → respuesta), medido con [k6](https://k6.io):
+
+```bash
+k6 run --env API_KEY=rl_... bench/rate-limit.js
+```
+
+```text
+http_req_duration..............: avg=224.19ms min=169.26ms med=228.94ms max=551.4ms p(90)=241.18ms p(95)=246.96ms
+http_reqs......................: 3359   74.633281/s
+http_req_failed................: 0.00%  0 out of 3359
+```
+
+| Métrica | Valor |
+|---|---|
+| Throughput | **74,6 req/s** |
+| Latencia **p95** | **247 ms** |
+| Media / mediana | 224 ms / 229 ms |
+| Mínima / máxima | 169 ms / 551 ms |
+| Errores | **0 %** (3359/3359 → 200 OK) |
+
+**Condiciones:** 20 VUs durante 45 s (10 s de ramp-up, 30 s de carga sostenida, 5 s de ramp-down), proceso único de Node 22 en macOS arm64, Redis en **Upstash** y PostgreSQL en **Neon** (ambos cloud, con TLS) y un INSERT por petición en `usage_logs`.
+
+**Lectura honesta:** la latencia la dominan los RTTs a la infraestructura cloud, no el rate limiter — una petición simple sin carga tarda ~177 ms y `GET /health` (sin Redis ni logging) ~63 ms. Con Redis y Postgres en local el hot path debería bajar a decenas de milisegundos; pendiente de medir antes de publicar esa cifra.
+
+Para reproducirlo:
+
+```bash
+npm run build && node dist/main        # terminal 1: levanta la API
+# terminal 2: crea una API Key con un límite muy alto (p. ej. limit 10000000, windowSec 3600)
+k6 run --env API_KEY=rl_... bench/rate-limit.js
+```
+
+El script falla (`http_req_failed rate==0`, `p(95)<1000`) si alguna petición no devuelve 200 o la latencia se dispara.
 
 ---
 
