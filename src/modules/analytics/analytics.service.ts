@@ -6,7 +6,10 @@ import { Prisma } from 'src/generated/prisma/client';
 export class AnalyticsService {
   constructor(private prisma: PrismaService) {}
 
-  private buildDateFilter(from?: string, to?: string): Prisma.UsageLogWhereInput | undefined {
+  private buildDateFilter(
+    from?: string,
+    to?: string,
+  ): Prisma.UsageLogWhereInput | undefined {
     if (!from && !to) return undefined;
 
     const filter: Prisma.DateTimeFilter = {};
@@ -21,14 +24,19 @@ export class AnalyticsService {
       where: { userId, deletedAt: null },
       select: { id: true },
     });
-    return userKeys.map(k => k.id);
+    return userKeys.map((k) => k.id);
   }
 
   async getOverallStats(userId: string, from?: string, to?: string) {
     const keyIds = await this.getUserKeyIds(userId);
 
     if (keyIds.length === 0) {
-      return { totalRequests: 0, statusBreakdown: [], topEndpoints: [], usageHistory: [] };
+      return {
+        totalRequests: 0,
+        statusBreakdown: [],
+        topEndpoints: [],
+        usageHistory: [],
+      };
     }
 
     const dateFilter = this.buildDateFilter(from, to);
@@ -61,15 +69,18 @@ export class AnalyticsService {
       }),
     ]);
 
-    const totalRequests = statusBreakdown.reduce((sum, s) => sum + s._count._all, 0);
+    const totalRequests = statusBreakdown.reduce(
+      (sum, s) => sum + s._count._all,
+      0,
+    );
 
     return {
       totalRequests,
-      statusBreakdown: statusBreakdown.map(s => ({
+      statusBreakdown: statusBreakdown.map((s) => ({
         status: s.status,
         count: s._count._all,
       })),
-      topEndpoints: topEndpoints.map(e => ({
+      topEndpoints: topEndpoints.map((e) => ({
         endpoint: e.endpoint,
         count: e._count._all,
       })),
@@ -77,7 +88,12 @@ export class AnalyticsService {
     };
   }
 
-  async getStatsByKey(apiKeyId: string, userId: string, from?: string, to?: string) {
+  async getStatsByKey(
+    apiKeyId: string,
+    userId: string,
+    from?: string,
+    to?: string,
+  ) {
     const apiKey = await this.prisma.apiKey.findFirst({
       where: { id: apiKeyId, userId, deletedAt: null },
     });
@@ -104,14 +120,20 @@ export class AnalyticsService {
     return {
       apiKeyName: apiKey.name,
       totalRequests,
-      stats: stats.map(s => ({
+      stats: stats.map((s) => ({
         status: s.status,
         count: s._count._all,
       })),
     };
   }
 
-  async getLogs(userId: string, limit = 20, cursor?: string, from?: string, to?: string) {
+  async getLogs(
+    userId: string,
+    limit = 20,
+    cursor?: string,
+    from?: string,
+    to?: string,
+  ) {
     const keyIds = await this.getUserKeyIds(userId);
 
     if (keyIds.length === 0) {
@@ -124,7 +146,8 @@ export class AnalyticsService {
       ...(dateFilter && dateFilter),
       ...(cursor && {
         createdAt: {
-          lt: (await this.prisma.usageLog.findUnique({ where: { id: cursor } }))?.createdAt,
+          lt: (await this.prisma.usageLog.findUnique({ where: { id: cursor } }))
+            ?.createdAt,
         },
       }),
     };

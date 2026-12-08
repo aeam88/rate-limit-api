@@ -41,7 +41,7 @@ flowchart TD
     D -->|"Miss"| F[("PostgreSQL<br/>tabla api_keys")]
     F -->|"se cachea 300 s"| E
     E -->|"revocada o expirada"| Z["401 Unauthorized"]
-    E --> G["Redis · Sliding Window<br/>ZADD → ZREMRANGEBYSCORE → ZCARD"]
+    E --> G["Redis · Sliding Window<br/>script Lua atómico · EVALSHA"]
     G --> H{"¿count ≤ limit?"}
     H -->|"Sí"| I["200 OK<br/>X-RateLimit-Limit / Remaining / Reset"]
     H -->|"No"| J["429 Too Many Requests<br/>Retry-After"]
@@ -53,13 +53,13 @@ flowchart TD
 
 1. **Identificación con SHA-256** — El cliente envía la llave en el header `x-api-key`. La llave real nunca se almacena: se calcula su hash SHA-256 y con él se busca la configuración. Primero se consulta la caché de Redis (`config:apikey:<hash>`, TTL de 5 minutos); solo en caso de *miss* se lee desde PostgreSQL. Si la llave está revocada, desactivada o expirada → `401` sin llegar a contar peticiones.
 
-2. **Sliding Window en Redis** — Cada petición se registra en un Sorted Set (`rate:apikey:<id>`):
-   - `ZADD` → inserta el timestamp actual de la petición.
+2. **Sliding Window en Redis** — Cada petición se registra en un Sorted Set (`rate:apikey:<id>`) mediante un **script Lua atómico** (`EVALSHA`) que ejecuta en una sola ida y vuelta:
+   - `ZADD` → inserta el timestamp actual de la petición (con miembro único, para que dos requests en el mismo milisegundo no colapsen).
    - `ZREMRANGEBYSCORE` → descarta los eventos fuera de la ventana deslizante.
    - `ZCARD` → cuenta las peticiones dentro de la ventana.
    - `EXPIRE` → autolimpieza de la key.
 
-   Todo el *hot path* ocurre en Redis: sin tocar la base de datos, con latencia ultra baja.
+   Como Redis ejecuta el script completo sin interrupciones, no hay carreras entre peticiones concurrentes: 1 RTT en lugar de 4 comandos secuenciales. Todo el *hot path* ocurre en Redis, sin tocar la base de datos.
 
 3. **Decisión: 200 o 429** — Si `count ≤ limit` la petición pasa con `200 OK`; de lo contrario se responde `429 Too Many Requests` con la cabecera `Retry-After`. Ambas respuestas incluyen `X-RateLimit-Limit`, `X-RateLimit-Remaining` y `X-RateLimit-Reset`, listos para que el cliente se adapte.
 
@@ -198,6 +198,50 @@ Request #6 → HTTP 429
 
 ---
 
+## 📐 Decisiones técnicas y trade-offs
+
+Las preguntas que de verdad importan en una entrevista técnica — respondidas con lo que hay en el código, incluyendo los trade-offs pendientes.
+
+### ¿Por qué sliding window y no fixed window o token bucket?
+
+- **Fixed window:** la más barata (un contador), pero en el cambio de ventana se cuelan hasta el doble de peticiones (fin de una + inicio de la siguiente).
+- **Token bucket:** solo 2 números y permite *burst*, pero no cumple el contrato "X peticiones por Y segundos": deja pasar un pico de `limit` justo al abrir la ventana.
+- **Sliding window (la elegida):** un ZSET con el timestamp de cada request → cuenta exactamente lo que cayó dentro de la ventana. Trade-off: memoria O(n) por llave y más idas y vueltas a Redis. Con límites típicos (cientos por ventana) el coste es despreciable frente a la precisión que gana.
+
+### ¿Cómo se garantiza la atomicidad en Redis?
+
+- **Script Lua (`EVALSHA`):** la secuencia `ZADD → ZREMRANGEBYSCORE → ZCARD → EXPIRE` vive dentro de un único script que Redis ejecuta de forma atómica, sin interrupciones. Sin carreras entre peticiones concurrentes, y en **1 RTT** en lugar de 4 comandos secuenciales.
+- ioredis lo maneja con `defineCommand`: usa `EVALSHA` y reintenta con `EVAL` automáticamente si Redis se reinicia (`NOSCRIPT`).
+- `MULTI/EXEC` también garantizaría atomicidad, pero enviaría los mismos 4 comandos (4 RTTs) y no permite lógica condicional dentro. El script Lua, además, deja la ventana deslizante autocontenida y testeable.
+
+### ¿Qué pasa si Redis se cae? (fail-open o fail-closed)
+
+- **Hoy: fail-closed de facto.** No hay fallback ni try/catch en el guard: si Redis no responde, la petición no se sirve (error/timeout) — el tráfico no pasa sin contar.
+- **Fail-open** mantendría el gateway vivo, pero dejaría el upstream desprotegido justo en el peor momento (un pico o un ataque durante la caída).
+- **Fail-closed** protege el upstream a costa de la disponibilidad propia: es la posición correcta para Shield, que protege servicios costosos.
+- **Mejora prevista:** un fallback local en memoria (mini token bucket por proceso) mientras Redis vuelve → disponibilidad sin abrir la puerta.
+
+### ¿Por qué SHA-256 para las API Keys y bcrypt para contraseñas?
+
+| | API Key | Contraseña |
+|---|---|---|
+| Secreto | `randomBytes(32)` → 256 bits de entropía real | Elegida por el humano → entropía baja |
+| Necesita | Lookup determinista por hash (BD + caché) | Resistencia a fuerza bruta |
+| Algoritmo | **SHA-256**: rápido y determinista | **bcrypt** (cost 10): lento a propósito + salt |
+
+- bcrypt es imposible para API keys: su salt por hash impide `findUnique({ where: { key: hashedKey } })` — no podrías buscar la llave por su hash.
+- SHA-256 sería letal para contraseñas: con una GPU, miles de millones de candidatos por segundo.
+- Además nadie fuerza bruta una API key aleatoria de 64 caracteres hexadecimales: no hay diccionario que aplicar.
+
+### ¿Los logs se escriben de forma asíncrona para no sumar latencia?
+
+- **Parcialmente.** `logUsage()` se ejecuta en el path de la respuesta, pero captura sus propios errores (`.catch()`): si PostgreSQL falla, se pierde el log y la respuesta sale igual — nunca rompe la petición.
+- **Coste actual:** un INSERT por petición antes de responder (pocos milisegundos).
+- **Alternativas:** *fire-and-forget* (0 ms añadidos, pero puede perder logs si el proceso termina), cola con worker tipo BullMQ (0 ms en el hot path y logs garantizados, a costa de más infraestructura) o *batching* (varios logs en un solo INSERT).
+- En un rate limiter el hot path pesa más que la durabilidad del log: por eso el error queda silenciado pero el INSERT sigue en línea.
+
+---
+
 ## 🛠️ Stack Tecnológico
 
 - **Framework:** [NestJS](https://nestjs.com/) (Node.js)
@@ -272,3 +316,4 @@ https://github.com/user-attachments/assets/ba54b895-0253-4eeb-900d-2d93a8875764
 - [ ] Implementar SDK para Node.js y Python.
 - [ ] Soporte para Webhooks al alcanzar el 80% de la cuota.
 - [ ] Exportación de analíticas a CSV/PDF.
+- [ ] Fallback local en memoria si Redis cae (fail-open controlado).

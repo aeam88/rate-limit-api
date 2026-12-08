@@ -5,6 +5,6 @@ import { ApiKeysModule } from '../api-keys/api-keys.module';
 
 @Module({
   imports: [RateLimitModule, ApiKeysModule],
-  controllers: [TestController]
+  controllers: [TestController],
 })
 export class TestModule {}

@@ -14,8 +14,15 @@ async function bootstrap() {
           winston.format.timestamp(),
           winston.format.ms(),
           winston.format.colorize(),
-          winston.format.printf(({ timestamp, level, message, context, ms }) => {
-            return `[${timestamp}] ${level}: [${context || 'App'}] ${message} ${ms}`;
+          winston.format.printf((info) => {
+            const { timestamp, level, message, context, ms } = info as {
+              timestamp?: string;
+              level?: string;
+              message?: string;
+              context?: string;
+              ms?: string | number;
+            };
+            return `[${timestamp ?? ''}] ${level ?? ''}: [${context || 'App'}] ${message ?? ''} ${ms ?? ''}`;
           }),
         ),
       }),
@@ -28,11 +35,13 @@ async function bootstrap() {
 
   app.use(helmet());
 
-  app.useGlobalPipes(new ValidationPipe({
-    whitelist: true,
-    forbidNonWhitelisted: true,
-    transform: true,
-  }));
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
 
   const config = new DocumentBuilder()
     .setTitle('Rate Limit API')
@@ -41,7 +50,7 @@ async function bootstrap() {
     .addBearerAuth()
     .addApiKey({ type: 'apiKey', name: 'x-api-key', in: 'header' }, 'x-api-key')
     .build();
-    
+
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('docs', app, document);
 
@@ -49,4 +58,7 @@ async function bootstrap() {
 
   await app.listen(process.env.PORT ?? 3000);
 }
-bootstrap();
+bootstrap().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

@@ -1,4 +1,12 @@
-import { CanActivate, ExecutionContext, Injectable, HttpException, HttpStatus, UnauthorizedException } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  HttpException,
+  HttpStatus,
+  UnauthorizedException,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { RateLimitService } from './rate-limit.service';
 import { ApiKeysService } from '../api-keys/api-keys.service';
 
@@ -10,19 +18,20 @@ export class RateLimitGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const req = context.switchToHttp().getRequest();
-    const res = context.switchToHttp().getResponse();
+    const req = context.switchToHttp().getRequest<Request>();
+    const res = context.switchToHttp().getResponse<Response>();
 
-    const apiKeyRaw = req.headers['x-api-key'];
-    
+    const header = req.headers['x-api-key'];
+    const apiKeyRaw = Array.isArray(header) ? header[0] : header;
+
     if (!apiKeyRaw) {
-        throw new UnauthorizedException('API Key is required');
+      throw new UnauthorizedException('API Key is required');
     }
 
     const apiKeyConfig = await this.apiKeysService.validateKey(apiKeyRaw);
-    
+
     if (!apiKeyConfig) {
-        throw new UnauthorizedException('Invalid API Key');
+      throw new UnauthorizedException('Invalid API Key');
     }
 
     const result = await this.rateLimitService.isAllowed(
@@ -32,8 +41,14 @@ export class RateLimitGuard implements CanActivate {
     );
 
     res.setHeader('X-RateLimit-Limit', result.limit);
-    res.setHeader('X-RateLimit-Remaining', Math.max(0, result.limit - result.count));
-    res.setHeader('X-RateLimit-Reset', Math.ceil(Date.now() / 1000) + apiKeyConfig.windowSec);
+    res.setHeader(
+      'X-RateLimit-Remaining',
+      Math.max(0, result.limit - result.count),
+    );
+    res.setHeader(
+      'X-RateLimit-Reset',
+      Math.ceil(Date.now() / 1000) + apiKeyConfig.windowSec,
+    );
 
     if (!result.allowed) {
       await this.apiKeysService.logUsage(
@@ -44,7 +59,8 @@ export class RateLimitGuard implements CanActivate {
       );
 
       res.setHeader('Retry-After', apiKeyConfig.windowSec);
-      throw new HttpException({
+      throw new HttpException(
+        {
           message: 'Rate limit exceeded',
           retryAfter: apiKeyConfig.windowSec,
         },
@@ -53,13 +69,13 @@ export class RateLimitGuard implements CanActivate {
     }
 
     await this.apiKeysService.logUsage(
-        apiKeyConfig.id,
-        HttpStatus.OK,
-        req.url,
-        req.ip,
+      apiKeyConfig.id,
+      HttpStatus.OK,
+      req.url,
+      req.ip,
     );
 
-    req['apiKey'] = apiKeyConfig;
+    req.apiKey = apiKeyConfig;
 
     return true;
   }

@@ -14,6 +14,7 @@ import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { OAuthProfile } from './interfaces/oauth-profile.interface';
+import type { JwtPayload } from './interfaces/jwt-payload.interface';
 
 export interface AuthUser {
   id: string;
@@ -32,11 +33,10 @@ export class AuthService {
     private redisService: RedisService,
   ) {}
 
-  async validateUser(email: string, pass: string): Promise<any> {
+  async validateUser(email: string, pass: string): Promise<AuthUser | null> {
     const user = await this.usersService.findByEmail(email);
     if (user && user.password && (await bcrypt.compare(pass, user.password))) {
-      const { password, ...result } = user;
-      return result;
+      return { id: user.id, email: user.email, name: user.name };
     }
     return null;
   }
@@ -98,7 +98,7 @@ export class AuthService {
 
   async refreshToken(refreshToken: string) {
     try {
-      const payload = this.jwtService.verify(refreshToken);
+      const payload = this.jwtService.verify<JwtPayload>(refreshToken);
 
       if (payload.type !== 'refresh') {
         throw new ForbiddenException('Invalid token type');
@@ -134,10 +134,10 @@ export class AuthService {
 
   async logout(userId: string, accessToken: string) {
     try {
-      const payload = this.jwtService.verify(accessToken);
+      const payload = this.jwtService.verify<JwtPayload>(accessToken);
       const redis = this.redisService.getClient();
 
-      const decoded = this.jwtService.decode(accessToken);
+      const decoded = this.jwtService.decode<{ exp?: number }>(accessToken);
       const exp = decoded?.exp;
       const now = Math.floor(Date.now() / 1000);
       const ttl = exp ? exp - now : 900;

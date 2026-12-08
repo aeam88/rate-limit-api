@@ -1,8 +1,20 @@
-import { Controller, Get, Param, UseGuards, NotFoundException, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  UseGuards,
+  NotFoundException,
+  Query,
+} from '@nestjs/common';
 import { AnalyticsService } from './analytics.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { GetUser } from '../auth/decorators/get-user.decorator';
-import { ApiTags, ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiBearerAuth,
+  ApiOperation,
+  ApiQuery,
+} from '@nestjs/swagger';
 import { DateFilterDto } from './dto/query-params.dto';
 
 @ApiTags('Analytics')
@@ -32,7 +44,12 @@ export class AnalyticsController {
     @GetUser('userId') userId: string,
     @Query() query: DateFilterDto,
   ) {
-    const stats = await this.analyticsService.getStatsByKey(apiKeyId, userId, query.from, query.to);
+    const stats = await this.analyticsService.getStatsByKey(
+      apiKeyId,
+      userId,
+      query.from,
+      query.to,
+    );
     if (!stats) {
       throw new NotFoundException('API Key not found or access denied');
     }
@@ -42,7 +59,11 @@ export class AnalyticsController {
   @Get('logs')
   @ApiOperation({ summary: 'Get usage logs with pagination and date filters' })
   @ApiQuery({ name: 'limit', required: false, example: 20 })
-  @ApiQuery({ name: 'cursor', required: false, description: 'Cursor ID from previous page' })
+  @ApiQuery({
+    name: 'cursor',
+    required: false,
+    description: 'Cursor ID from previous page',
+  })
   @ApiQuery({ name: 'from', required: false, example: '2026-01-01' })
   @ApiQuery({ name: 'to', required: false, example: '2026-01-31' })
   async getLogs(

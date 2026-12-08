@@ -1,4 +1,11 @@
-import { IsOptional, IsString, IsInt, Min, Max, Matches } from 'class-validator';
+import {
+  IsOptional,
+  IsString,
+  IsInt,
+  Min,
+  Max,
+  Matches,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -18,15 +25,25 @@ export class PaginationDto {
 }
 
 export class DateFilterDto extends PaginationDto {
-  @ApiPropertyOptional({ example: '2026-01-01', description: 'Start date (YYYY-MM-DD)' })
+  @ApiPropertyOptional({
+    example: '2026-01-01',
+    description: 'Start date (YYYY-MM-DD)',
+  })
   @IsOptional()
   @IsString()
-  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'from must be in YYYY-MM-DD format' })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'from must be in YYYY-MM-DD format',
+  })
   from?: string;
 
-  @ApiPropertyOptional({ example: '2026-01-31', description: 'End date (YYYY-MM-DD)' })
+  @ApiPropertyOptional({
+    example: '2026-01-31',
+    description: 'End date (YYYY-MM-DD)',
+  })
   @IsOptional()
   @IsString()
-  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'to must be in YYYY-MM-DD format' })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'to must be in YYYY-MM-DD format',
+  })
   to?: string;
 }

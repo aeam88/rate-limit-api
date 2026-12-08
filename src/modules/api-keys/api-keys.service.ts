@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes, createHash } from 'crypto';
+import type { ApiKey } from '../../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { CreateApiKeyDto } from './dto/create-api-key.dto';
@@ -10,7 +11,7 @@ export class ApiKeysService {
   constructor(
     private prisma: PrismaService,
     private redisService: RedisService,
-  ) { }
+  ) {}
 
   private readonly baseWhere = {
     deletedAt: null,
@@ -78,11 +79,15 @@ export class ApiKeysService {
       throw new NotFoundException('API Key not found');
     }
 
-    const data: any = { ...updateApiKeyDto };
+    const data: Partial<UpdateApiKeyDto> & { expiresAt?: Date | null } = {
+      ...updateApiKeyDto,
+    };
 
     if (updateApiKeyDto.expiresInDays !== undefined) {
       data.expiresAt = updateApiKeyDto.expiresInDays
-        ? new Date(Date.now() + updateApiKeyDto.expiresInDays * 24 * 60 * 60 * 1000)
+        ? new Date(
+            Date.now() + updateApiKeyDto.expiresInDays * 24 * 60 * 60 * 1000,
+          )
         : null;
       delete data.expiresInDays;
     }
@@ -122,14 +127,14 @@ export class ApiKeysService {
     return { deleted: true };
   }
 
-  async validateKey(rawKey: string) {
+  async validateKey(rawKey: string): Promise<ApiKey | null> {
     const hashedKey = this.hashKey(rawKey);
     const redis = this.redisService.getClient();
     const cacheKey = `config:apikey:${hashedKey}`;
 
     const cachedConfig = await redis.get(cacheKey);
     if (cachedConfig) {
-      const apiKey = JSON.parse(cachedConfig);
+      const apiKey = JSON.parse(cachedConfig) as ApiKey;
 
       if (apiKey.deletedAt || !apiKey.isActive) {
         await redis.del(cacheKey);
@@ -164,17 +169,26 @@ export class ApiKeysService {
     return apiKey;
   }
 
-  async logUsage(apiKeyId: string, status: number, endpoint: string, ip: string) {
-    return this.prisma.usageLog.create({
-      data: { apiKeyId, status, endpoint, ip },
-    }).catch(err => console.error('Error logging usage', err));
+  async logUsage(
+    apiKeyId: string,
+    status: number,
+    endpoint: string,
+    ip?: string,
+  ) {
+    return this.prisma.usageLog
+      .create({
+        data: { apiKeyId, status, endpoint, ip },
+      })
+      .catch((err) => console.error('Error logging usage', err));
   }
 
   private updateLastUsed(apiKeyId: string) {
-    this.prisma.apiKey.update({
-      where: { id: apiKeyId },
-      data: { lastUsedAt: new Date() },
-    }).catch(err => console.error('Error updating lastUsedAt', err));
+    this.prisma.apiKey
+      .update({
+        where: { id: apiKeyId },
+        data: { lastUsedAt: new Date() },
+      })
+      .catch((err) => console.error('Error updating lastUsedAt', err));
   }
 
   private hashKey(key: string): string {
