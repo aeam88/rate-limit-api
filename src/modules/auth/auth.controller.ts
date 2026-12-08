@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuthGuard } from '@nestjs/passport';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -76,7 +76,7 @@ export class AuthController {
   @Post('logout')
   @ApiOperation({ summary: 'Logout and invalidate current token' })
   @ApiResponse({ status: 200, description: 'Logged out successfully' })
-  logout(@GetUser('userId') userId: string, @Req() req: any) {
+  logout(@GetUser('userId') userId: string, @Req() req: Request) {
     const authHeader = req.headers.authorization;
     const token = authHeader?.replace('Bearer ', '') || '';
     return this.authService.logout(userId, token);

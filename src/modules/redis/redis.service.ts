@@ -9,9 +9,7 @@ export class RedisService implements OnModuleInit {
   constructor(private configService: ConfigService) {}
 
   onModuleInit() {
-    this.client = new Redis(
-      this.configService.get<string>('REDIS_URL', ''),
-    );
+    this.client = new Redis(this.configService.get<string>('REDIS_URL', ''));
   }
 
   getClient(): Redis {

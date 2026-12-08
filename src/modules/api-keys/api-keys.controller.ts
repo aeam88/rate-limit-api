@@ -1,4 +1,14 @@
-import { Controller, Post, Body, Get, UseGuards, Patch, Param, Delete, NotFoundException } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Body,
+  Get,
+  UseGuards,
+  Patch,
+  Param,
+  Delete,
+  NotFoundException,
+} from '@nestjs/common';
 import { ApiKeysService } from './api-keys.service';
 import { CreateApiKeyDto } from './dto/create-api-key.dto';
 import { UpdateApiKeyDto } from './dto/update-api-key.dto';
@@ -16,7 +26,7 @@ export class ApiKeysController {
   @Post()
   create(
     @Body() createApiKeyDto: CreateApiKeyDto,
-    @GetUser('userId') userId: string
+    @GetUser('userId') userId: string,
   ) {
     return this.apiKeysService.create(createApiKeyDto, userId);
   }
@@ -27,13 +37,10 @@ export class ApiKeysController {
   }
 
   @Get(':id')
-  async findOne(
-    @Param('id') id: string,
-    @GetUser('userId') userId: string
-  ) {
+  async findOne(@Param('id') id: string, @GetUser('userId') userId: string) {
     const apiKey = await this.apiKeysService.findOne(id, userId);
     if (!apiKey) {
-        throw new NotFoundException('API Key not found');
+      throw new NotFoundException('API Key not found');
     }
     return apiKey;
   }
@@ -42,16 +49,13 @@ export class ApiKeysController {
   update(
     @Param('id') id: string,
     @GetUser('userId') userId: string,
-    @Body() updateApiKeyDto: UpdateApiKeyDto
+    @Body() updateApiKeyDto: UpdateApiKeyDto,
   ) {
     return this.apiKeysService.update(id, userId, updateApiKeyDto);
   }
 
   @Delete(':id')
-  remove(
-    @Param('id') id: string,
-    @GetUser('userId') userId: string
-  ) {
+  remove(@Param('id') id: string, @GetUser('userId') userId: string) {
     return this.apiKeysService.remove(id, userId);
   }
 }

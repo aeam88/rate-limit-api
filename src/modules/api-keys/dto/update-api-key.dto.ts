@@ -24,7 +24,11 @@ export class UpdateApiKeyDto {
   @IsOptional()
   isActive?: boolean;
 
-  @ApiProperty({ example: 30, required: false, description: 'Days from now until key expires (null = never)' })
+  @ApiProperty({
+    example: 30,
+    required: false,
+    description: 'Days from now until key expires (null = never)',
+  })
   @IsInt()
   @IsOptional()
   @Min(1)

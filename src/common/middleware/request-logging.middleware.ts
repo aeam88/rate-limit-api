@@ -11,7 +11,7 @@ export class RequestLoggingMiddleware implements NestMiddleware {
     res.send = function (body) {
       const duration = Date.now() - start;
       const statusCode = res.statusCode;
-      const userId = (req as any).user?.userId || '-';
+      const userId = req.user?.userId || '-';
 
       const log = {
         method,
@@ -30,7 +30,7 @@ export class RequestLoggingMiddleware implements NestMiddleware {
         console.log(JSON.stringify({ level: 'info', ...log }));
       }
 
-      return originalSend.call(this, body);
+      return originalSend.call(this, body) as Response;
     };
 
     next();
