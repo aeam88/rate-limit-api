@@ -28,6 +28,47 @@
 
 ---
 
+## ⚙️ ¿Cómo funciona?
+
+Cada petición a un endpoint protegido pasa por el `RateLimitGuard` antes de llegar al handler. Este es el flujo completo, de principio a fin:
+
+```mermaid
+flowchart TD
+    A["Cliente<br/>Header: x-api-key"] --> B["RateLimitGuard<br/>(NestJS)"]
+    B --> C["Hash SHA-256<br/>de la API Key"]
+    C --> D{"Config cacheada<br/>en Redis?"}
+    D -->|"Hit · TTL 5 min"| E["Config de la Key<br/>límite · ventana · estado"]
+    D -->|"Miss"| F[("PostgreSQL<br/>tabla api_keys")]
+    F -->|"se cachea 300 s"| E
+    E -->|"revocada o expirada"| Z["401 Unauthorized"]
+    E --> G["Redis · Sliding Window<br/>ZADD → ZREMRANGEBYSCORE → ZCARD"]
+    G --> H{"¿count ≤ limit?"}
+    H -->|"Sí"| I["200 OK<br/>X-RateLimit-Limit / Remaining / Reset"]
+    H -->|"No"| J["429 Too Many Requests<br/>Retry-After"]
+    I --> K[("Log asíncrono<br/>PostgreSQL · usage_logs")]
+    J --> K
+```
+
+### Paso a paso
+
+1. **Identificación con SHA-256** — El cliente envía la llave en el header `x-api-key`. La llave real nunca se almacena: se calcula su hash SHA-256 y con él se busca la configuración. Primero se consulta la caché de Redis (`config:apikey:<hash>`, TTL de 5 minutos); solo en caso de *miss* se lee desde PostgreSQL. Si la llave está revocada, desactivada o expirada → `401` sin llegar a contar peticiones.
+
+2. **Sliding Window en Redis** — Cada petición se registra en un Sorted Set (`rate:apikey:<id>`):
+   - `ZADD` → inserta el timestamp actual de la petición.
+   - `ZREMRANGEBYSCORE` → descarta los eventos fuera de la ventana deslizante.
+   - `ZCARD` → cuenta las peticiones dentro de la ventana.
+   - `EXPIRE` → autolimpieza de la key.
+
+   Todo el *hot path* ocurre en Redis: sin tocar la base de datos, con latencia ultra baja.
+
+3. **Decisión: 200 o 429** — Si `count ≤ limit` la petición pasa con `200 OK`; de lo contrario se responde `429 Too Many Requests` con la cabecera `Retry-After`. Ambas respuestas incluyen `X-RateLimit-Limit`, `X-RateLimit-Remaining` y `X-RateLimit-Reset`, listos para que el cliente se adapte.
+
+4. **Log asíncrono a PostgreSQL** — Tanto las peticiones aceptadas como las bloqueadas se registran en `usage_logs` (endpoint, IP, status). El insert captura sus errores, por lo que un fallo en la base de datos nunca rompe la respuesta. Estos datos alimentan después los endpoints de analíticas.
+
+> **Revocación instantánea:** al editar o eliminar una llave se invalida su caché en Redis, así que el cambio surte efecto en la siguiente petición.
+
+---
+
 ## 🛠️ Stack Tecnológico
 
 - **Framework:** [NestJS](https://nestjs.com/) (Node.js)
