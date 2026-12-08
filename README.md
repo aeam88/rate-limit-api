@@ -1,7 +1,10 @@
 # 🛡️ Shield Rate-Limit API
 
-[![CI](https://github.com/aeam88/rate-limit-api/actions/workflows/ci.yml/badge.svg)](https://github.com/aeam88/rate-limit-api/actions/workflows/ci.yml)
+[![Build](https://img.shields.io/github/actions/workflow/status/aeam88/rate-limit-api/ci.yml?branch=main&label=build)](https://github.com/aeam88/rate-limit-api/actions/workflows/ci.yml)
 ![Coverage](https://raw.githubusercontent.com/aeam88/rate-limit-api/main/badges/coverage.svg)
+![License](https://img.shields.io/badge/license-UNLICENSED-lightgrey)
+![Node](https://img.shields.io/badge/node-%3E%3D18-339933)
+![NestJS](https://img.shields.io/badge/NestJS-%E2%80%BA11.x-e0234e)
 
 **Shield** es una infraestructura de Rate Limiting de alto rendimiento diseñada para proteger microservicios y APIs externas. Permite gestionar cuotas de tráfico dinámicas, monitorizar el consumo en tiempo real y asegurar la escalabilidad de tus servicios mediante una arquitectura desacoplada basada en Redis y PostgreSQL.
 
@@ -330,10 +333,7 @@ https://github.com/user-attachments/assets/ba54b895-0253-4eeb-900d-2d93a8875764
 
 ### CI
 
-En cada push y PR a `main`, [GitHub Actions](.github/workflows/ci.yml) ejecuta lint → migraciones sobre un **PostgreSQL 16 y Redis 7 efímeros** → unitarios con cobertura → e2e. Después regenera y commitea `badges/coverage.svg`, así que el badge de la cabecera siempre refleja el último `main`:
-
-[![CI](https://github.com/aeam88/rate-limit-api/actions/workflows/ci.yml/badge.svg)](https://github.com/aeam88/rate-limit-api/actions/workflows/ci.yml)
-![Coverage](https://raw.githubusercontent.com/aeam88/rate-limit-api/main/badges/coverage.svg)
+En cada push y PR a `main`, [GitHub Actions](.github/workflows/ci.yml) ejecuta lint → migraciones sobre un **PostgreSQL 16 y Redis 7 efímeros** → unitarios con cobertura → e2e. Después regenera y commitea `badges/coverage.svg`, así que el badge de build y el de cobertura de la cabecera siempre reflejan el último `main`.
 
 ### 📊 Benchmark real (k6)
 
