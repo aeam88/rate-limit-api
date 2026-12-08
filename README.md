@@ -69,6 +69,135 @@ flowchart TD
 
 ---
 
+## 🧪 Ejemplo de uso real
+
+### 1. Crear una API Key
+
+Primero obtén un JWT con `POST /auth/login` o `POST /auth/register`, y luego crea una llave (en este ejemplo con un límite pequeño para poder ver el bloqueo):
+
+```bash
+curl -X POST http://localhost:3000/api-keys \
+  -H "Authorization: Bearer <TU_JWT>" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "Mi App", "limit": 5, "windowSec": 60 }'
+```
+
+```json
+{
+  "id": "6b1f0a4e-8c3d-4f27-9a15-2e7d9c0b5a11",
+  "name": "Mi App",
+  "prefix": "rl_3f8a",
+  "limit": 5,
+  "windowSec": 60,
+  "isActive": true,
+  "expiresAt": null,
+  "createdAt": "2026-12-08T10:15:30.000Z",
+  "rawKey": "rl_3f8a2c91d7b04e6f8a1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f34"
+}
+```
+
+> ⚠️ **`rawKey` solo se muestra una vez.** Es la única vez que verás la llave real: guárdala. En la base de datos solo queda su hash SHA-256; `prefix` es lo que verás en el dashboard (`rl_3f8a...`).
+
+### 2. Validar una petición
+
+El endpoint de prueba `GET /test` está protegido por el `RateLimitGuard`:
+
+```bash
+curl -i http://localhost:3000/test \
+  -H "x-api-key: rl_3f8a2c91d7b04e6f8a1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f34"
+```
+
+### 3. ✅ Respuesta de éxito (200)
+
+```http
+HTTP/1.1 200 OK
+X-RateLimit-Limit: 5
+X-RateLimit-Remaining: 4
+X-RateLimit-Reset: 1796688060
+Content-Type: application/json
+
+{
+  "message": "Si ves esto, no has superado el límite de tu API Key",
+  "apiKeyInfo": {
+    "id": "6b1f0a4e-8c3d-4f27-9a15-2e7d9c0b5a11",
+    "name": "Mi App",
+    "limit": 5,
+    "windowSec": 60
+  }
+}
+```
+
+### 4. 🚫 Respuesta de bloqueo (429)
+
+Al consumir los 5 requests de la ventana (6.ª petición):
+
+```http
+HTTP/1.1 429 Too Many Requests
+X-RateLimit-Limit: 5
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset: 1796688060
+Retry-After: 60
+Content-Type: application/json
+
+{
+  "message": "Rate limit exceeded",
+  "retryAfter": 60
+}
+```
+
+### 5. ❌ API Key inválida (401)
+
+```bash
+# Sin header → 401 "API Key is required"
+curl -i http://localhost:3000/test
+
+# Llave inexistente o revocada → 401 "Invalid API Key"
+curl -i http://localhost:3000/test -H "x-api-key: rl_no_existe"
+```
+
+```http
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+
+{
+  "message": "Invalid API Key",
+  "error": "Unauthorized",
+  "statusCode": 401
+}
+```
+
+### 🧾 Cabeceras de respuesta
+
+| Cabecera | Descripción |
+|---|---|
+| `X-RateLimit-Limit` | Máximo de peticiones permitidas por ventana para esta llave. |
+| `X-RateLimit-Remaining` | Peticiones que quedan en la ventana actual. |
+| `X-RateLimit-Reset` | Timestamp Unix (segundos) en el que se resetea la ventana. |
+| `Retry-After` | Segundos a esperar antes de reintentar. **Solo se envía en `429`.** |
+
+Las tres cabeceras `X-RateLimit-*` viajan tanto en el `200` como en el `429`, así que el cliente siempre puede anticiparse al bloqueo.
+
+### 🎬 Demo rápida del bloqueo
+
+```bash
+for i in $(seq 1 6); do
+  curl -s -o /dev/null -w "Request #$i → HTTP %{http_code}\n" \
+    http://localhost:3000/test \
+    -H "x-api-key: rl_3f8a2c91d7b04e6f8a1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f34"
+done
+```
+
+```
+Request #1 → HTTP 200
+Request #2 → HTTP 200
+Request #3 → HTTP 200
+Request #4 → HTTP 200
+Request #5 → HTTP 200
+Request #6 → HTTP 429
+```
+
+---
+
 ## 🛠️ Stack Tecnológico
 
 - **Framework:** [NestJS](https://nestjs.com/) (Node.js)
