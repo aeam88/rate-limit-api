@@ -296,9 +296,9 @@ npm run start:prod
 
 ## 📖 Documentación de la API
 
-Una vez que la aplicación esté corriendo, puedes acceder a la documentación interactiva completa en:
+Documentación interactiva completa (Swagger / OpenAPI 3.0), desplegada:
 
-👉 [http://localhost:3000/docs](http://localhost:3000/docs)
+👉 **[https://rate-limit-api-c311.onrender.com/docs](https://rate-limit-api-c311.onrender.com/docs)**
 
 Aquí podrás probar todos los flujos de autenticación, gestión de llaves y analíticas.
 
